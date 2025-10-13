@@ -24,11 +24,46 @@ sudo ./scripts/hunt.sh
 
 Chỉ chạy trên **mạng của chính bạn** hoặc mạng bạn có quyền phép. Deauth/capture mạng người khác không phép có thể vi phạm luật (tại VN: Điều 288 BLHS về đánh chiếm thông tin; nhiều nước khác tương tự).
 
+## Kiểm tra tương thích trước khi sử dụng
+
+Chạy công cụ chẩn đoán độc lập để xác định môi trường hiện tại có truy cập được radio Wi-Fi vật lý và Hashcat có nhận CPU/GPU hay không.
+
+```bash
+python3 scripts/doctor.py
+```
+
+Trên Windows, dùng `python scripts/doctor.py` nếu Python đã được cài đặt. Công cụ chỉ đọc thông tin của hệ điều hành và backend Hashcat, không cần quyền root và không thay đổi chế độ của card Wi-Fi.
+
+| Môi trường | Chẩn đoán Wi-Fi | Benchmark Hashcat |
+|---|---|---|
+| Windows native | Phụ thuộc khả năng monitor mode của driver | Có thể nếu runtime GPU tương thích |
+| WSL2 thông thường | Chỉ thấy adapter mạng ảo; không có quyền truy cập radio tích hợp | Có thể qua CUDA |
+| Linux native/Live | Phụ thuộc card, firmware và driver | Có thể nếu runtime GPU tương thích |
+
+Muốn đo khả năng xử lý WPA2 của GPU bằng dữ liệu thử nghiệm tích hợp của Hashcat:
+
+```bash
+python3 scripts/doctor.py --benchmark
+```
+
+Benchmark này sử dụng chế độ 22000 (WPA-PBKDF2), không cần file capture, địa chỉ mạng hoặc mật khẩu. Tốc độ benchmark có thể khác với tốc độ của các tác vụ khác.
+
+### Kết quả thực nghiệm
+
+Môi trường đã kiểm tra tháng 12/2026: Ubuntu 24.04 trên WSL2, RTX 3060 Laptop 6 GB, driver NVIDIA 621.47, Hashcat 6.2.6, CUDA 13.5. Các lần benchmark WPA2 đạt **241,3–414,4 kH/s**. Windows báo card Killer AX1650i (Intel AX201) không hỗ trợ monitor mode với driver hiện hành. Kết quả chỉ áp dụng cho cấu hình thử nghiệm này.
+
+Tham khảo kỹ thuật:
+
+- [Wi-Fi Cracking của Brannon Dorsey](https://github.com/brannondorsey/wifi-cracking) — tài liệu WPA/WPA2 và giới hạn của quy trình kiểm toán mật khẩu.
+- [Hashcat](https://hashcat.net/hashcat/) — phiên bản và yêu cầu backend.
+- [CUDA trên WSL](https://docs.nvidia.com/cuda/wsl-user-guide/index.html) — dùng GPU NVIDIA của máy chủ Windows trong Linux.
+- [Mạng WSL2](https://learn.microsoft.com/en-us/windows/wsl/networking) — giải thích adapter mạng ảo.
+
 ## Yêu cầu
 
 - Linux (Kali tốt nhất; Ubuntu/Debian cũng được), chạy với `sudo`
 - Card WiFi hỗ trợ **monitor mode** — card laptop Intel (iwlwifi) hỗ trợ tốt; USB adapter (Alfa/Atheros/Realtek) càng tốt
-- **Windows/WSL2/VM không dùng được** cho phần săn handshake: Windows không có monitor mode, còn WSL/VM không chạm được card WiFi nội bộ (PCIe). Phần phân tích (`analyze.py`) thì chạy mọi nơi.
+- Việc thu gói Wi-Fi thô trên Windows phụ thuộc hỗ trợ monitor mode của driver. WSL2 với mạng ảo thông thường không truy cập trực tiếp card Wi-Fi tích hợp. Phần chẩn đoán và phân tích có thể chạy trên những môi trường này.
 
 ## 🚀 Cách dùng nhanh nhất — Boot Kali Live từ USB (không cần cài gì)
 
@@ -72,6 +107,18 @@ sudo ./scripts/hunt.sh --skip-crack   # chỉ bắt handshake, crack sau
 
 ## Phân tích mật khẩu (chạy mọi nền tảng, không cần root)
 
+Để đánh giá mật khẩu của chính mình, nhập kín trực tiếp từ terminal:
+
+```bash
+python3 scripts/analyze.py --prompt
+```
+
+Chế độ này che toàn bộ mật khẩu khi hiển thị và không ghi báo cáo. Có thể bổ sung `--wordlist` với danh sách mẫu cục bộ để kiểm tra trùng khớp. Nếu wordlist không đọc được, chương trình hiển thị trạng thái chưa kiểm tra.
+
+Với các lần phân tích khác, thêm `--no-report` để tắt báo cáo Markdown.
+
+Ước lượng entropy và thời gian giả định chọn ký tự ngẫu nhiên, độc lập. Các mật khẩu do người dùng tự nghĩ có thể dễ đoán hơn rất nhiều ngay cả khi không trùng wordlist.
+
 ```bash
 python3 scripts/analyze.py --cap results/hunt_...-01.cap        # sau khi bắt handshake
 python3 scripts/analyze.py --password "Abc@12345" --show        # phân tích trực tiếp
@@ -89,13 +136,14 @@ HandshakeHunter/
 ├── config.local.env        Cấu hình của bạn (bỏ qua git)
 ├── scripts/
 │   ├── hunt.sh             Quét → chọn target → monitor → deauth → crack
+│   ├── doctor.py           Chẩn đoán platform, card Wi-Fi và benchmark GPU
 │   └── analyze.py          Entropy + GPU estimate + dictionary check
 └── results/                Capture, handshake, mật khẩu crack được
 ```
 
 ## Giới hạn & lưu ý kỹ thuật
 
-- **WPA3-SAE / PMF (802.11w)**: router WPA3-only bật Protected Management Frames → deauth truyền thống **không ăn**. Handshake chỉ đến khi có client connect tự nhiên. Với WPA3, dictionary attack cũng chậm hơn đáng kể.
+- **WPA3-SAE / PMF (802.11w)**: SAE được thiết kế để chống dò mật khẩu ngoại tuyến từ quá trình xác thực quan sát được. WPA2 benchmark mode 22000 không đánh giá được WPA3-only. PMF bảo vệ một số gói quản lý khỏi giả mạo.
 - **Mật khẩu router hiện đại** (VNPT/FPT/Viettel in sẵn dưới router) thường ngoài rockyou → nếu crack không ra, thử `hashcat -m 22000` với mask theo pattern của nhà mạng.
 - Script dùng `iw dev add type monitor` thay vì `airmon-ng` — tránh đổi tên interface gây rối NetworkManager.
 - Khi script thoát (kể cả Ctrl+C), card WiFi tự khôi phục managed mode và NetworkManager bật lại.

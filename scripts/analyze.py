@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import configparser
+import getpass
 import io
 import math
 import os
@@ -139,21 +140,24 @@ def analyze_password(pw: str) -> PasswordAnalysis:
         if w in pw.lower():
             pa.notes.append(f"Chứa từ phổ biến: '{w}'.")
     if entropy >= 80:
-        pa.notes.append("Entropy cao — gần như không thể brute-force thuần.")
+        pa.notes.append("Không gian tìm kiếm lý thuyết lớn nếu mật khẩu được chọn ngẫu nhiên.")
     return pa
 
 # ---------------------------------------------------------------- dictionary
-def dict_lookup(pw: str, wordlist: Path) -> tuple[bool, int | None, float | None]:
-    """Tìm mật khẩu trong wordlist, trả về (found, line_number, seconds_to_reach)."""
+def dict_lookup(pw: str, wordlist: Path) -> tuple[bool | None, int | None, float | None]:
+    """Return membership, line number and lookup duration; None if unavailable."""
     if not wordlist.exists():
-        return (False, None, None)
+        return (None, None, None)
     t0 = time.perf_counter()
     pw_b = pw.encode("utf-8")
-    with wordlist.open("rb") as f:
-        for i, line in enumerate(f, start=1):
-            if line.rstrip(b"\r\n") == pw_b:
-                elapsed = time.perf_counter() - t0
-                return (True, i, elapsed)
+    try:
+        with wordlist.open("rb") as f:
+            for i, line in enumerate(f, start=1):
+                if line.rstrip(b"\r\n") == pw_b:
+                    elapsed = time.perf_counter() - t0
+                    return (True, i, elapsed)
+    except OSError:
+        return (None, None, None)
     return (False, None, None)
 
 def aircrack_try(cap: Path, bssid: str, wordlist: Path) -> tuple[str | None, float]:
@@ -179,13 +183,16 @@ def print_analysis(pa: PasswordAnalysis, show_pw: bool = False) -> None:
     print(f"\n  Mật khẩu:      {pw_show}")
     print(f"  Độ dài:        {pa.length}")
     print(f"  Charset:       {pa.charset_size} ký tự khả dụng")
-    print(f"  Entropy:       {pa.entropy_bits:.1f} bits")
+    print(f"  Entropy tối đa: {pa.entropy_bits:.1f} bits (giả định chọn ngẫu nhiên)")
     print(f"  Keyspace:      {pa.keyspace:,}")
     print(f"  GPU brute:     {pa.gpu_human_time}  (giả định {GPU_PMK_PER_SEC:,} PMK/s)")
     if pa.dictionary_found is True:
-        print(f"  Dictionary:    ✗ NẰM TRONG WORDLIST (dòng {pa.dict_rank:,}) — crack trong {human_time(pa.dictionary_time or 0)}")
+        rank = f" (dòng {pa.dict_rank:,})" if pa.dict_rank is not None else ""
+        print(f"  Dictionary:    Có trong wordlist{rank} — thời gian kiểm tra {human_time(pa.dictionary_time or 0)}")
     elif pa.dictionary_found is False:
         print(f"  Dictionary:    ✓ Không nằm trong wordlist — an toàn hơn trước dict-attack")
+    else:
+        print("  Dictionary:    Chưa kiểm tra")
     if pa.notes:
         print("  Nhận xét:")
         for n in pa.notes:
@@ -193,14 +200,14 @@ def print_analysis(pa: PasswordAnalysis, show_pw: bool = False) -> None:
 
 def verdict_of(pa: PasswordAnalysis) -> str:
     if pa.dictionary_found is True:
-        return "YẾU — crack được trong vài phút bằng rockyou trên GPU tầm trung"
+        return "YẾU — xuất hiện trong wordlist kiểm tra"
     if pa.gpu_seconds_bruteforce < 86400:
-        return "TRUNG BÌNH — brute-force < 1 ngày trên GPU"
+        return "Không gian tìm kiếm nhỏ — ước lượng dưới 1 ngày nếu chọn đều"
     if pa.gpu_seconds_bruteforce < 86400 * 365:
-        return "KHÁ MẠNH — brute-force mất nhiều tháng-năm trên 1 GPU"
+        return "Không gian tìm kiếm trung bình — ước lượng dưới 1 năm nếu chọn đều"
     if pa.gpu_seconds_bruteforce < 86400 * 365 * 1000:
-        return "MẠNH — brute-force cần hàng nghìn năm trên 1 GPU"
-    return "RẤT MẠNH — brute-force bất khả thi (cần datacenter)"
+        return "Không gian tìm kiếm lớn — ước lượng dưới 1.000 năm nếu chọn đều"
+    return "Không gian tìm kiếm rất lớn nếu chọn ngẫu nhiên; chưa xác nhận độ mạnh thực tế"
 
 # ---------------------------------------------------------------- main
 def main() -> int:
@@ -208,12 +215,18 @@ def main() -> int:
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--cap", help="File .cap bắt handshake")
     g.add_argument("--password", help="Phân tích trực tiếp 1 mật khẩu")
+    g.add_argument("--prompt", action="store_true", help="Nhập mật khẩu kín; không lưu báo cáo")
     g.add_argument("--file", help="File chứa nhiều mật khẩu (mỗi dòng 1)")
     ap.add_argument("--bssid", help="BSSID target (bắt buộc khi dùng --cap)")
     ap.add_argument("--wordlist", default=CFG.get("WORDLIST", "/usr/share/wordlists/rockyou.txt"))
     ap.add_argument("--show", action="store_true", help="Hiện mật khẩu rõ (mặc định che)")
     ap.add_argument("--json", help="Ghi kết quả ra file JSON")
+    ap.add_argument("--no-report", action="store_true", help="Không ghi báo cáo Markdown")
     args = ap.parse_args()
+    if args.prompt and (args.show or args.json):
+        ap.error("--prompt không dùng cùng --show hoặc --json")
+    if args.prompt and not sys.stdin.isatty():
+        ap.error("--prompt yêu cầu terminal tương tác")
 
     wordlist = Path(args.wordlist)
     results: list[PasswordAnalysis] = []
@@ -257,9 +270,14 @@ def main() -> int:
                     print_analysis(pa, show_pw=args.show)
                     print(f"\n  Kết luận: {pa.verdict}")
 
-    elif args.password:
-        pa = analyze_password(args.password)
-        pa.dictionary_found, pa.dict_rank, pa.dictionary_time = dict_lookup(args.password, wordlist)
+    elif args.password is not None or args.prompt:
+        password = getpass.getpass("Nhập mật khẩu cần đánh giá: ") if args.prompt else args.password
+        if not password:
+            ap.error("Mật khẩu không được rỗng")
+        pa = analyze_password(password)
+        if args.prompt:
+            pa.password = "*" * len(password)
+        pa.dictionary_found, pa.dict_rank, pa.dictionary_time = dict_lookup(password, wordlist)
         pa.verdict = verdict_of(pa)
         print_analysis(pa, show_pw=args.show)
         print(f"\n  Kết luận: {pa.verdict}")
@@ -285,6 +303,9 @@ def main() -> int:
         Path(args.json).write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"\n[+] JSON đã ghi: {args.json}")
 
+    if args.no_report or args.prompt:
+        return 0
+
     # Tạo báo cáo markdown
     report = ROOT / "results" / f"report_{time.strftime('%Y%m%d_%H%M%S')}.md"
     report.parent.mkdir(exist_ok=True)
@@ -296,7 +317,7 @@ def main() -> int:
                   f"- Độ dài: {pa.length}, Charset: {pa.charset_size}, Entropy: {pa.entropy_bits:.1f} bits",
                   f"- Keyspace: {pa.keyspace:,}",
                   f"- GPU brute-force: **{pa.gpu_human_time}**",
-                  f"- Dictionary: {'CÓ trong wordlist (dòng ' + format(pa.dict_rank, ',') + ')' if pa.dictionary_found else 'KHÔNG trong wordlist' if pa.dictionary_found is False else 'chưa test'}",
+                  f"- Dictionary: {'CÓ trong wordlist' if pa.dictionary_found is True else 'KHÔNG trong wordlist' if pa.dictionary_found is False else 'chưa test'}",
                   f"- Kết luận: **{pa.verdict}**"]
         if pa.notes:
             lines.append("- Nhận xét: " + "; ".join(pa.notes))
