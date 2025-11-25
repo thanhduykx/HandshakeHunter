@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 # =============================================================
 # HandshakeHunter — săn bắt WPA handshake của WiFi nhà mình
 # Quy trình:

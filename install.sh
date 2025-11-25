@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 # HandshakeHunter — cài đặt dependencies (Kali / Debian / Ubuntu)
 set -euo pipefail
 
