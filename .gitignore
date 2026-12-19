@@ -1,0 +1,10 @@
+results/
+config.local.env
+*.cap
+*.csv
+*.kismet*
+*.log.csv
+__pycache__/
+*.pyc
+cracked_passwords*.txt
+report_*.md
