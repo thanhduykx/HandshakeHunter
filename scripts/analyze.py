@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 """
 HandshakeHunter — analyze.py
 Phân tích độ mạnh mật khẩu WiFi nhà bạn + ước lượng thời gian GPU crack.

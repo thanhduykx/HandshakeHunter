@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 """Read-only compatibility diagnostics and a fixed synthetic GPU benchmark."""
 
 from __future__ import annotations
