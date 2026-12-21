@@ -1,6 +1,13 @@
 results/
 config.local.env
 *.cap
+*.pcap
+*.pcapng
+*.hccapx
+*.hc22000
+*.22000
+*.potfile
+*.pot
 *.csv
 *.kismet*
 *.log.csv
