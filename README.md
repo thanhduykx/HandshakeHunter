@@ -158,3 +158,11 @@ HandshakeHunter/
 ## License
 
 MIT — dùng tự do, **không chịu trách nhiệm** cho việc dùng vào mục đích trái phép.
+
+
+<!-- thanhduykx-authorship -->
+## Authorship & Copyright
+
+**Thanh Duy-Steve Author** · [@thanhduykx](https://github.com/thanhduykx)
+
+Attribution and copyright information for original contributions is available in [AUTHORSHIP.md](AUTHORSHIP.md).
